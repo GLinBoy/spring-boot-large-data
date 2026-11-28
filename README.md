@@ -61,14 +61,14 @@ Endpoints:
 - `GET /api/data/sample` – Returns `IMDB_reviews.sample.json`
 - `GET /api/data/all` – Returns `IMDB_reviews.large.json` (stored compressed as `.xz` in Git)
 
-Utility script: `data/editor.py` – Can build a smaller sample file from the large one.
+Utility script: `dataprovider/src/main/resources/data/editor.py` – Can build a smaller sample file from the large one.
 
 ### dataprocessor
 
 Endpoints to trigger ingestion:
 
-- `POST /api/reviews/load/sample`
-- `POST /api/reviews/load/all`
+- `GET /api/reviews/load/sample`
+- `GET /api/reviews/load/all`
 
 Processing flow per trigger:
 
@@ -87,14 +87,65 @@ Current default: `memory-efficient` (see `dataprocessor/src/main/resources/appli
 
 ---
 
+## Multi‑Project Build & Running Modules
+
+All modules belong to a single Gradle build defined by the root `settings.gradle.kts`:
+
+```
+large-data (root)
+├── :dataprovider
+├── :dataprocessor
+└── :shared
+```
+
+**Always run `./gradlew` from the repository root.** The root wrapper is the only one that sees the whole build. Each
+module also contains a `gradlew` copy (kept in sync for IDE convenience), but running it from inside a module applies
+that module's own `settings.gradle.kts`, which does not include `:shared`. Any task that resolves `project(":shared")`
+then fails with:
+
+```
+Project with path ':shared' could not be found.
+```
+
+### Common commands
+
+| Goal                  | Command (from repo root)                                        |
+|-----------------------|-----------------------------------------------------------------|
+| List all modules      | `./gradlew projects`                                            |
+| Build everything      | `./gradlew build`                                               |
+| Build one module      | `./gradlew :dataprovider:build`                                 |
+| Test everything       | `./gradlew test`                                                |
+| Test one module       | `./gradlew :shared:test`                                        |
+| Run dataprovider      | `./gradlew :dataprovider:bootRun`                               |
+| Run dataprocessor     | `./gradlew :dataprocessor:bootRun`                              |
+| Run with prod profile | `SPRING_PROFILES_ACTIVE=prod ./gradlew :dataprocessor:bootRun` |
+| Override mode         | `./gradlew :dataprocessor:bootRun --args='--application.mode=normal'` |
+| See module tasks      | `./gradlew :dataprocessor:tasks`                                |
+
+`shared` is a library and has no `bootRun` task.
+
+> Pass Spring Boot properties with `--args='...'` (or environment variables). A plain `-D...` on the `./gradlew`
+> command line is consumed by the Gradle JVM and does **not** reach the forked application.
+
+---
+
 ## Tech Stack
 
-- Kotlin + Spring Boot 4.1.x (Java 25)
+- Kotlin 2.4.x + Spring Boot 4.2.x (Java 26 toolchain)
 - Jackson streaming API
 - Kafka (Confluent images for local dev)
 - H2 (dev) / PostgreSQL (prod profile)
-- Gradle Kotlin DSL
+- Gradle 9.9.2 (Kotlin DSL, via the wrapper)
 - Optional tooling: VisualVM for memory & GC observation
+
+---
+
+## Prerequisites
+
+- **JDK 26** installed and discoverable by Gradle — the build declares a Java 26 toolchain. Verify with
+  `./gradlew -q javaToolchains`.
+- **Docker** (optional) — only needed for Kafka and PostgreSQL via `docker/docker-compose.yml`.
+- No local Gradle installation is required; always use the wrapper (`./gradlew`).
 
 ---
 
@@ -115,7 +166,7 @@ The repository ships with a compressed large file:
 dataprovider/src/main/resources/data/IMDB_reviews.large.json.xz
 ```
 
-Decompress it (keeps the original by default add `--keep` if desired):
+Decompress it (`xz` deletes the `.xz` archive by default; add `--keep` to retain it):
 
 ```bash
 xz -d dataprovider/src/main/resources/data/IMDB_reviews.large.json.xz
@@ -192,7 +243,7 @@ To switch to normal (in‑memory) mode without editing files:
 ```bash
 ./gradlew :dataprocessor:bootRun \
 	-Dspring-boot.run.jvmArguments="-Xms512m -Xmx750m" \
-	-Dapplication.mode=normal
+	--args='--application.mode=normal'
 ```
 
 Or edit `dataprocessor/src/main/resources/application.yml` and set:
@@ -207,13 +258,13 @@ application:
 Sample dataset:
 
 ```bash
-curl -X POST http://localhost:8181/api/reviews/load/sample
+curl http://localhost:8181/api/reviews/load/sample
 ```
 
 Full dataset (large):
 
 ```bash
-curl -X POST http://localhost:8181/api/reviews/load/all
+curl http://localhost:8181/api/reviews/load/all
 ```
 
 Check provider directly:
@@ -245,8 +296,8 @@ kafka-console-consumer --bootstrap-server localhost:9092 --topic REVIEW-TOPIC --
 |---------------|--------|--------------------------|----------------------------------------|
 | dataprovider  | GET    | /api/data/sample         | Returns small JSON sample              |
 | dataprovider  | GET    | /api/data/all            | Returns full large JSON                |
-| dataprocessor | POST   | /api/reviews/load/sample | Triggers sample ingestion & publishing |
-| dataprocessor | POST   | /api/reviews/load/all    | Triggers full ingestion & publishing   |
+| dataprocessor | GET    | /api/reviews/load/sample | Triggers sample ingestion & publishing |
+| dataprocessor | GET    | /api/reviews/load/all    | Triggers full ingestion & publishing   |
 
 Health / Actuator (processor only, dev profile): `http://localhost:8181/actuator` (all exposed)
 
@@ -284,7 +335,7 @@ list.
 | Profile       | DB           | How to Activate                                                          |
 |---------------|--------------|--------------------------------------------------------------------------|
 | dev (default) | H2 in‑memory | Already active (`application-dev.yml`)                                   |
-| prod          | PostgreSQL   | `-Dspring.profiles.active=prod` or env var `SPRING_PROFILES_ACTIVE=prod` |
+| prod          | PostgreSQL   | `SPRING_PROFILES_ACTIVE=prod ./gradlew :dataprocessor:bootRun` or `--args='--spring.profiles.active=prod'` |
 
 ---
 
@@ -293,6 +344,67 @@ list.
 ```bash
 ./gradlew test
 ```
+
+---
+
+## Upgrading the Gradle Wrapper
+
+The project currently uses **Gradle 9.9.2** (see `gradle/wrapper/gradle-wrapper.properties`). The root wrapper is
+authoritative; the wrappers inside `dataprocessor`, `dataprovider`, and `shared` are mirrors kept in sync.
+
+### 1. Update the root wrapper (from the repo root)
+
+```bash
+./gradlew wrapper --gradle-version <VERSION> --distribution-type bin
+./gradlew wrapper --gradle-version <VERSION> --distribution-type bin
+```
+
+Run it **twice**:
+
+- The first run rewrites the wrapper metadata/scripts using the *current* Gradle version.
+- The second run regenerates `gradlew`, `gradlew.bat`, and `gradle-wrapper.jar` using the *new* distribution. It prints
+  `> Task :wrapper UP-TO-DATE` when everything already matches.
+
+### 2. Sync the module wrappers
+
+Each module has a committed copy of the wrapper. Copy the refreshed root files into every module:
+
+```bash
+for d in dataprocessor dataprovider shared; do
+  cp gradle/wrapper/gradle-wrapper.jar "$d/gradle/wrapper/"
+  cp gradle/wrapper/gradle-wrapper.properties "$d/gradle/wrapper/"
+  cp gradlew gradlew.bat "$d/"
+  chmod +x "$d/gradlew"
+done
+```
+
+Do **not** run `./gradlew wrapper` inside a module:
+
+- the `wrapper` task exists only on the root project, so `:dataprocessor:wrapper` is not found; and
+- a module build cannot resolve `:shared`, so it fails with `Project with path ':shared' could not be found.`
+
+### 3. Verify
+
+```bash
+./gradlew projects
+./gradlew help
+./gradlew build
+```
+
+All four `gradle-wrapper.properties` files must point to the same `distributionUrl`, and all four
+`gradle-wrapper.jar` files must be identical:
+
+```bash
+grep distributionUrl gradle/wrapper/gradle-wrapper.properties \
+  */gradle/wrapper/gradle-wrapper.properties
+
+sha256sum gradle/wrapper/gradle-wrapper.jar \
+  */gradle/wrapper/gradle-wrapper.jar
+```
+
+The jar checksum should match Gradle's published value at
+`https://services.gradle.org/distributions/gradle-<VERSION>-wrapper.jar.sha256`. Commit all wrapper files together so
+the root and module wrappers never drift.
 
 ---
 
