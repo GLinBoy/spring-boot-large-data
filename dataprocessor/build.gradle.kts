@@ -4,7 +4,7 @@ plugins {
 	kotlin("jvm") version "2.4.21"
 	kotlin("plugin.spring") version "2.4.21"
 	kotlin("plugin.jpa") version "2.4.21"
-	id("com.github.ben-manes.versions") version "0.54.0"
+	id("io.github.ben-manes.versions") version "0.67.0"
 	id("org.ec4j.editorconfig") version "0.1.0"
 }
 
