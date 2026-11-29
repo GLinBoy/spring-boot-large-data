@@ -15,7 +15,7 @@ repositories {
 	mavenCentral()
 }
 
-val jacksonVersion = "2.22.0"
+val jacksonVersion = "2.23.0"
 
 dependencies {
 	implementation("com.fasterxml.jackson.core:jackson-databind:$jacksonVersion")
@@ -23,7 +23,7 @@ dependencies {
 
 kotlin {
 	compilerOptions {
-		freeCompilerArgs.addAll("-Xjsr305=strict", "-Xannotation-default-target=param-property")
+		freeCompilerArgs.addAll("-Xjsr305=strict")
 	}
 }
 
