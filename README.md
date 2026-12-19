@@ -98,14 +98,11 @@ large-data (root)
 └── :shared
 ```
 
-**Always run `./gradlew` from the repository root.** The root wrapper is the only one that sees the whole build. Each
-module also contains a `gradlew` copy (kept in sync for IDE convenience), but running it from inside a module applies
-that module's own `settings.gradle.kts`, which does not include `:shared`. Any task that resolves `project(":shared")`
-then fails with:
-
-```
-Project with path ':shared' could not be found.
-```
+**Run `./gradlew` from the repository root** for whole-build tasks. The `dataprocessor` and `dataprovider` modules also
+contain their own `gradlew` and a `settings.gradle.kts` that includes the sibling `../shared` project, so you can run
+their tasks from inside the module directory (for example `cd dataprocessor && ./gradlew bootRun`). `shared` also has
+its own wrapper and builds standalone. The root build remains the recommended entry point for building and running the
+whole project.
 
 ### Common commands
 
@@ -121,6 +118,9 @@ Project with path ':shared' could not be found.
 | Run with prod profile | `SPRING_PROFILES_ACTIVE=prod ./gradlew :dataprocessor:bootRun` |
 | Override mode         | `./gradlew :dataprocessor:bootRun --args='--application.mode=normal'` |
 | See module tasks      | `./gradlew :dataprocessor:tasks`                                |
+| Run module standalone | `cd dataprocessor && ./gradlew bootRun`                         |
+| Update all wrappers   | `./gradlew wrapper --gradle-version latest --distribution-type bin` |
+| Update one wrapper    | `./gradlew :dataprocessor:wrapper --gradle-version latest --distribution-type bin` |
 
 `shared` is a library and has no `bootRun` task.
 
@@ -135,7 +135,7 @@ Project with path ':shared' could not be found.
 - Jackson streaming API
 - Kafka (Confluent images for local dev)
 - H2 (dev) / PostgreSQL (prod profile)
-- Gradle 9.9.2 (Kotlin DSL, via the wrapper)
+- Gradle 9.9.4 (Kotlin DSL, via the wrapper)
 - Optional tooling: VisualVM for memory & GC observation
 
 ---
@@ -349,41 +349,48 @@ list.
 
 ## Upgrading the Gradle Wrapper
 
-The project currently uses **Gradle 9.9.2** (see `gradle/wrapper/gradle-wrapper.properties`). The root wrapper is
-authoritative; the wrappers inside `dataprocessor`, `dataprovider`, and `shared` are mirrors kept in sync.
+The project currently uses **Gradle 9.9.4** (see `gradle/wrapper/gradle-wrapper.properties`). The root wrapper is
+authoritative; the wrappers inside `dataprocessor`, `dataprovider`, and `shared` are updated together when you run the
+wrapper command from the repository root.
 
-### 1. Update the root wrapper (from the repo root)
+The root `build.gradle.kts` registers a `wrapper` task in every subproject, so updating wrappers is a normal Gradle
+command — there is no need to copy wrapper files between directories.
+
+### Update all wrappers (root + every module)
+
+From the repository root:
 
 ```bash
 ./gradlew wrapper --gradle-version <VERSION> --distribution-type bin
 ./gradlew wrapper --gradle-version <VERSION> --distribution-type bin
 ```
 
-Run it **twice**:
+This single command runs `wrapper` in the root project and in each subproject. `--gradle-version latest` is also
+supported. Run it **twice**:
 
 - The first run rewrites the wrapper metadata/scripts using the *current* Gradle version.
 - The second run regenerates `gradlew`, `gradlew.bat`, and `gradle-wrapper.jar` using the *new* distribution. It prints
-  `> Task :wrapper UP-TO-DATE` when everything already matches.
+  `> Task :wrapper UP-TO-DATE` (and likewise for the modules) when everything already matches.
 
-### 2. Sync the module wrappers
+### Update a single module (optional)
 
-Each module has a committed copy of the wrapper. Copy the refreshed root files into every module:
+From the repository root:
 
 ```bash
-for d in dataprocessor dataprovider shared; do
-  cp gradle/wrapper/gradle-wrapper.jar "$d/gradle/wrapper/"
-  cp gradle/wrapper/gradle-wrapper.properties "$d/gradle/wrapper/"
-  cp gradlew gradlew.bat "$d/"
-  chmod +x "$d/gradlew"
-done
+./gradlew :dataprocessor:wrapper --gradle-version <VERSION> --distribution-type bin
 ```
 
-Do **not** run `./gradlew wrapper` inside a module:
+Or from inside the module directory (its `settings.gradle.kts` includes `../shared`):
 
-- the `wrapper` task exists only on the root project, so `:dataprocessor:wrapper` is not found; and
-- a module build cannot resolve `:shared`, so it fails with `Project with path ':shared' could not be found.`
+```bash
+cd dataprocessor
+./gradlew wrapper --gradle-version <VERSION> --distribution-type bin
+```
 
-### 3. Verify
+Running from inside a module directory updates **only that module's** wrapper files. Use the root command above to
+update root and all modules together.
+
+### Verify
 
 ```bash
 ./gradlew projects
